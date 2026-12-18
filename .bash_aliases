@@ -52,3 +52,48 @@ alias fuck='TF_CMD=$(TF_ALIAS=fuck PYTHONIOENCODING=utf-8 TF_SHELL_ALIASES=$(ali
 alias ag='ag --path-to-ignore ~/.ignore --hidden'
 
 alias e=$EDITOR
+
+sbxrun() (
+  name="$1"
+  if [ -z "$name" ]; then
+    echo "usage: sbxrun <sandbox-name> [args...]" >&2
+    exit 1
+  fi
+  shift
+
+  cleanup() {
+    [ -n "$TMUX" ] || return
+    tmux set -pu @tmux_title \; select-pane -T "$(hostname)"
+    if ! tmux list-panes -F '#{@tmux_title}' | grep -q .; then
+      tmux set -wu pane-border-status
+    fi
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM HUP
+
+  if [ -n "$TMUX" ]; then
+    tmux set -p @tmux_title "$name" \; set -w pane-border-status top
+  fi
+
+  # Existing sandbox: attach to it
+  if sbx ls 2>/dev/null | awk 'NR>1 {print $1}' | grep -qxF -- "$name"; then
+    sbx run --name "$name" "$@"
+    exit
+  fi
+
+  # New sandbox: work out the agent from the name
+  case "${name,,}" in
+    *claude*) agent=claude ;;
+    *codex*)  agent=codex ;;
+    *)
+      echo "sbxrun: can't tell the agent from '$name' (expected 'claude' or 'codex' in the name)" >&2
+      exit 1
+      ;;
+  esac
+
+  # Clone mode if the name contains -clone
+  clone=()
+  [[ "$name" == *-clone* ]] && clone=(--clone)
+
+  sbx env run --env-arg "agent=$agent" --name "$name" "${clone[@]}" "$@"
+)
