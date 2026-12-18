@@ -55,11 +55,24 @@ alias e=$EDITOR
 
 sbxrun() (
   name="$1"
+  [ $# -gt 0 ] && shift
+
+  # No name given: pick one with fzf, or type a new name to create it
   if [ -z "$name" ]; then
-    echo "usage: sbxrun <sandbox-name> [args...]" >&2
-    exit 1
+    if ! command -v fzf >/dev/null; then
+      echo "usage: sbxrun <sandbox-name> [args...]  (install fzf to pick from a list)" >&2
+      exit 1
+    fi
+    out=$(sbx ls | fzf --header-lines=1 --print-query --prompt='sandbox> ' --height=40% --reverse)
+    rc=$?
+    [ $rc -eq 130 ] && exit 130            # Esc / Ctrl-C: abort
+    picked=$(sed -n 2p <<<"$out" | awk '{print $1}')
+    name=${picked:-$(head -n1 <<<"$out")}  # no match: use the typed text as a new name
+    if [ -z "$name" ]; then
+      echo "sbxrun: no sandbox selected" >&2
+      exit 1
+    fi
   fi
-  shift
 
   cleanup() {
     [ -n "$TMUX" ] || return
